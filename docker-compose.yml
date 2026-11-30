@@ -1,0 +1,90 @@
+# Development stack.  Usage:
+#   cp .env.example .env            # then fill in secrets / API keys
+#   docker compose up -d --build
+#   docker compose run --rm core python -m app.seed     # demo tenants (optional)
+name: ayudio
+
+x-core-env: &core-env
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ayudio}:${POSTGRES_PASSWORD:-ayudio}@postgres:5432/${POSTGRES_DB:-ayudio}
+    BOT_INTERNAL_URL: http://bot:8000
+    ADMIN_PANEL_URL: ${ADMIN_PANEL_URL:-http://localhost:3001}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16          # PostgreSQL 16 + pgvector (btree_gist/unaccent are contrib)
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ayudio}
+      POSTGRES_USER: ${POSTGRES_USER:-ayudio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ayudio}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ayudio} -d ${POSTGRES_DB:-ayudio}"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  migrate:                                 # runs Alembic once, then exits
+    build: ./core-service
+    <<: *core-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  core:                                    # admin/public/internal API  -> http://localhost:8001/docs
+    build: ./core-service
+    <<: *core-env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes: ["./core-service/app:/srv/app"]
+    ports: ["8001:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:                                  # emails, calendar sync, reminders, document ingestion
+    build: ./core-service
+    <<: *core-env
+    command: ["python", "-m", "app.jobs.worker"]
+    volumes: ["./core-service/app:/srv/app"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  bot:                                     # WhatsApp/Telegram webhooks + assistant -> http://localhost:8000
+    build: ./bot-service
+    env_file: .env
+    environment:
+      CORE_URL: http://core:8000
+      REDIS_URL: redis://redis:6379/0
+    command: ["uvicorn", "bot.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes: ["./bot-service/bot:/srv/bot"]
+    ports: ["8000:8000"]
+    depends_on:
+      core: {condition: service_started}
+      redis: {condition: service_healthy}
+
+  admin:                                   # admin panel -> http://localhost:3001
+    build: {context: ./admin, dockerfile: Dockerfile.dev}
+    environment:
+      VITE_CORE_API_URL: ${VITE_CORE_API_URL:-http://localhost:8001}
+    volumes: ["./admin/src:/app/src"]
+    ports: ["3001:3001"]
+
+  landing:                                 # tenant site -> http://localhost:3000
+    build: {context: ./landing, dockerfile: Dockerfile.dev}
+    environment:
+      VITE_CORE_API_URL: ${VITE_CORE_API_URL:-http://localhost:8001}
+      VITE_COMPANY_SLUG: ${VITE_COMPANY_SLUG:-bella}
+    volumes: ["./landing/src:/app/src"]
+    ports: ["3000:5173"]
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,19 @@
+# Local speech models for the bot (faster-whisper STT + Piper TTS).
+#   docker compose -f docker-compose.yml -f docker-compose.voice.yml up -d --build
+# Put a Spanish Piper voice (.onnx + .onnx.json) in the `voice_models` volume under /models/piper/
+# and set TTS_PIPER_MODEL accordingly. Whisper weights are downloaded on first use into /models/hf.
+services:
+  bot:
+    build: {context: ./bot-service, dockerfile: Dockerfile.voice}
+    environment:
+      STT_PROVIDER: faster_whisper
+      STT_MODEL: ${STT_MODEL:-small}
+      TTS_PROVIDER: ${TTS_PROVIDER:-piper}
+      TTS_PIPER_MODEL: ${TTS_PIPER_MODEL:-/models/piper/voice.onnx}
+    volumes: ["voice_models:/models"]
+    deploy:
+      resources:
+        limits: {memory: 4g}
+
+volumes:
+  voice_models:

@@ -1,0 +1,3 @@
+# Optional local speech models (used by Dockerfile.voice). ffmpeg must be installed in the image.
+faster-whisper==1.1.0
+piper-tts==1.2.0

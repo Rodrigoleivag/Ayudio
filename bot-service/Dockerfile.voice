@@ -1,0 +1,17 @@
+# bot-service + local speech models (faster-whisper STT, Piper TTS). Needs ~2-4 GB RAM.
+# Models are cached under /models (mount a volume). Example env:
+#   STT_PROVIDER=faster_whisper STT_MODEL=small  TTS_PROVIDER=piper TTS_PIPER_MODEL=/models/piper/<voice>.onnx
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HOME=/models/hf
+WORKDIR /srv
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 ayudio && mkdir -p /models && chown ayudio /models
+COPY requirements.txt requirements-voice.txt ./
+RUN pip install -r requirements.txt -r requirements-voice.txt
+COPY bot ./bot
+
+USER ayudio
+EXPOSE 8000
+CMD ["uvicorn", "bot.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

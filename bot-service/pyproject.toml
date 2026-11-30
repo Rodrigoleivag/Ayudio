@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S"]
+ignore = [
+    "B008",   # FastAPI Depends() in defaults is idiomatic
+    "S101",   # asserts in tests
+    "B904",   # raise ... from inside except is already used where it matters
+    "UP017",  # datetime.UTC vs timezone.utc
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "B"]
+"alembic/versions/*" = ["E501", "I"]
+"bot/engine/prompts.py" = ["E501"]  # natural-language prompt text
